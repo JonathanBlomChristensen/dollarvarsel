@@ -23,6 +23,7 @@ def hent_to_siste_kurser():
         "symbol": "USD/NOK",
         "interval": "5min",
         "outputsize": 2,
+        "timezone": "Europe/Oslo",   # tidspunktet i varselet vises i norsk tid
         "apikey": os.environ["TWELVEDATA_KEY"],
     })
     with urllib.request.urlopen(f"https://api.twelvedata.com/time_series?{parametere}", timeout=10) as svar:

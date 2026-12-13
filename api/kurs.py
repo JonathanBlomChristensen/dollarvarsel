@@ -44,6 +44,7 @@ def hent_kurs():
     """Kaller Twelve Data (et annet API) og plukker ut det vi trenger."""
     parametere = urllib.parse.urlencode({
         "symbol": "USD/NOK",
+        "timezone": "Europe/Oslo",                # tidspunkter i norsk tid
         "apikey": os.environ["TWELVEDATA_KEY"],   # hentes fra Vercel, ikke fra koden
     })
     with urllib.request.urlopen(f"https://api.twelvedata.com/quote?{parametere}", timeout=10) as svar:
@@ -56,6 +57,7 @@ def hent_kurs():
         "kurs": round(float(data["close"]), 4),
         "endring_prosent": round(float(data.get("percent_change") or 0), 2),
         "tidspunkt": data.get("datetime"),
+        "tidsstempel": data.get("last_quote_at") or data.get("timestamp"),  # Unix-sekunder
         "marked_apent": data.get("is_market_open"),
         "grenser": hent_grenser(),
     }

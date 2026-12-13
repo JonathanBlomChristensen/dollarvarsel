@@ -126,7 +126,11 @@
         $("marked").innerHTML =
           `<span class="prikk" style="background:${d.marked_apent ? "var(--grønn)" : "var(--dempet)"}"></span>` +
           (d.marked_apent ? "Markedet er åpent" : "Markedet er stengt");
-        $("tid").textContent = d.tidspunkt ?? "";
+        $("tid").textContent = d.tidsstempel
+          ? new Date(d.tidsstempel * 1000).toLocaleString("nb-NO", {
+              timeZone: "Europe/Oslo", dateStyle: "short", timeStyle: "short",
+            })
+          : (d.tidspunkt ?? "");
         visGrenser();
       } catch (feil) {
         $("marked").textContent = "Feil: " + feil.message;
