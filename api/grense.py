@@ -1,11 +1,11 @@
 """
-/api/grense  –  les eller endre varselgrensen.
+/api/grense  –  se, legg til og fjern varselgrenser for USD/NOK.
 
-  GET  /api/grense                    -> {"grense": 9.8}          (åpen for alle)
-  POST /api/grense  {"grense": 9.8}   -> {"grense": 9.8, ...}     (krever nøkkel)
+  GET    /api/grense                       -> {"grenser": [9.5, 9.3]}   (åpen for alle)
+  POST   /api/grense  {"grense": 9.3}      -> legger til en grense      (krever nøkkel)
+  DELETE /api/grense  {"grense": 9.3}      -> fjerner en grense         (krever nøkkel)
 
-Grensen lagres i Upstash Redis, en liten database som også er et HTTP-API.
-Vi sender kommandoer som JSON-lister, f.eks. ["SET", "grense", "9.8"].
+Grensene lagres som en JSON-liste i Upstash Redis under nøkkelen «grenser».
 """
 
 from http.server import BaseHTTPRequestHandler
@@ -14,6 +14,7 @@ import os
 import urllib.request
 
 MIN_GRENSE, MAKS_GRENSE = 5.0, 20.0   # vern mot skrivefeil som 98 i stedet for 9.8
+MAKS_ANTALL = 10
 
 
 def redis(*kommando):
@@ -28,9 +29,19 @@ def redis(*kommando):
         return json.load(svar)["result"]
 
 
-def hent_grense():
-    lagret = redis("GET", "grense")
-    return float(lagret) if lagret is not None else float(os.environ.get("GRENSE", 0))
+def hent_grenser():
+    """Leser listen. Har vi ingen liste ennå, bruker vi den gamle enkeltgrensen."""
+    lagret = redis("GET", "grenser")
+    if lagret is not None:
+        return json.loads(lagret)
+    gammel = redis("GET", "grense") or os.environ.get("GRENSE")
+    return [float(gammel)] if gammel else []
+
+
+def lagre_grenser(grenser):
+    grenser = sorted(set(grenser), reverse=True)   # ingen duplikater, høyeste først
+    redis("SET", "grenser", json.dumps(grenser))
+    return grenser
 
 
 class handler(BaseHTTPRequestHandler):
@@ -42,34 +53,61 @@ class handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    # ---------- LES ----------
-    def do_GET(self):
-        try:
-            return self.svar(200, {"grense": hent_grense()})
-        except Exception as feil:
-            return self.svar(502, {"feil": str(feil)})
+    def har_tilgang(self):
+        return self.headers.get("Authorization") == f"Bearer {os.environ['CRON_SECRET']}"
 
-    # ---------- ENDRE ----------
-    def do_POST(self):
-        # 1) Autentisering
-        if self.headers.get("Authorization") != f"Bearer {os.environ['CRON_SECRET']}":
-            return self.svar(401, {"feil": "Feil nøkkel"})
-
-        # 2) Les og valider det som ble sendt inn
+    def les_grense(self):
+        """Leser {"grense": 9,3} fra forespørselen. Returnerer tallet eller None."""
         try:
             lengde = int(self.headers.get("Content-Length", 0))
             innhold = json.loads(self.rfile.read(lengde) or b"{}")
-            ny = float(str(innhold["grense"]).replace(",", "."))   # godtar både 9,8 og 9.8
+            return round(float(str(innhold["grense"]).replace(",", ".")), 4)
         except (KeyError, ValueError, json.JSONDecodeError):
-            return self.svar(400, {"feil": 'Send JSON som {"grense": 9.8}'})   # 400 = ugyldig forespørsel
+            return None
 
+    # ---------- LES ----------
+    def do_GET(self):
+        try:
+            return self.svar(200, {"grenser": hent_grenser()})
+        except Exception as feil:
+            return self.svar(502, {"feil": str(feil)})
+
+    # ---------- LEGG TIL ----------
+    def do_POST(self):
+        if not self.har_tilgang():
+            return self.svar(401, {"feil": "Feil nøkkel"})
+
+        ny = self.les_grense()
+        if ny is None:
+            return self.svar(400, {"feil": 'Send JSON som {"grense": 9.3}'})
         if not MIN_GRENSE <= ny <= MAKS_GRENSE:
             return self.svar(400, {"feil": f"Grensen må være mellom {MIN_GRENSE} og {MAKS_GRENSE} kr"})
 
-        # 3) Lagre
         try:
-            gammel = hent_grense()
-            redis("SET", "grense", str(ny))
-            return self.svar(200, {"grense": ny, "forrige_grense": gammel, "melding": "Grense oppdatert"})
+            grenser = hent_grenser()
+            if ny in grenser:
+                return self.svar(409, {"feil": f"{ny} finnes allerede", "grenser": grenser})  # 409 = konflikt
+            if len(grenser) >= MAKS_ANTALL:
+                return self.svar(400, {"feil": f"Maks {MAKS_ANTALL} grenser"})
+            grenser = lagre_grenser(grenser + [ny])
+            return self.svar(201, {"melding": f"La til {ny}", "grenser": grenser})          # 201 = opprettet
+        except Exception as feil:
+            return self.svar(502, {"feil": str(feil)})
+
+    # ---------- FJERN ----------
+    def do_DELETE(self):
+        if not self.har_tilgang():
+            return self.svar(401, {"feil": "Feil nøkkel"})
+
+        fjern = self.les_grense()
+        if fjern is None:
+            return self.svar(400, {"feil": 'Send JSON som {"grense": 9.3}'})
+
+        try:
+            grenser = hent_grenser()
+            if fjern not in grenser:
+                return self.svar(404, {"feil": f"Fant ingen grense på {fjern}", "grenser": grenser})  # 404 = finnes ikke
+            grenser = lagre_grenser([g for g in grenser if g != fjern])
+            return self.svar(200, {"melding": f"Fjernet {fjern}", "grenser": grenser})
         except Exception as feil:
             return self.svar(502, {"feil": str(feil)})

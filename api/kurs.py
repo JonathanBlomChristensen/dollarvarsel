@@ -15,22 +15,29 @@ import urllib.parse
 import urllib.request
 
 
-def hent_grense():
-    """Leser grensen fra Upstash Redis. Faller tilbake på GRENSE i Vercel."""
+def redis(*kommando):
+    req = urllib.request.Request(
+        os.environ["KV_REST_API_URL"],
+        data=json.dumps(kommando).encode(),
+        headers={"Authorization": f"Bearer {os.environ['KV_REST_API_TOKEN']}"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as svar:
+        return json.load(svar)["result"]
+
+
+def hent_grenser():
+    """Leser grenselisten fra Upstash Redis. Faller tilbake på GRENSE i Vercel."""
     try:
-        req = urllib.request.Request(
-            os.environ["KV_REST_API_URL"],
-            data=json.dumps(["GET", "grense"]).encode(),
-            headers={"Authorization": f"Bearer {os.environ['KV_REST_API_TOKEN']}"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=10) as svar:
-            lagret = json.load(svar)["result"]
+        lagret = redis("GET", "grenser")
         if lagret is not None:
-            return float(lagret)
+            return json.loads(lagret)
+        gammel = redis("GET", "grense")
+        if gammel is not None:
+            return [float(gammel)]
     except Exception:
         pass
-    return float(os.environ.get("GRENSE", 0)) or None
+    return [float(os.environ["GRENSE"])] if os.environ.get("GRENSE") else []
 
 
 def hent_kurs():
@@ -50,7 +57,7 @@ def hent_kurs():
         "endring_prosent": round(float(data.get("percent_change") or 0), 2),
         "tidspunkt": data.get("datetime"),
         "marked_apent": data.get("is_market_open"),
-        "grense": hent_grense(),
+        "grenser": hent_grenser(),
     }
 
 
