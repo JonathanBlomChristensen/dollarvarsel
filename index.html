@@ -26,6 +26,18 @@
            padding-top: 16px; border-top: 1px solid #262a35; font-size: 14px; color: var(--dempet); }
     .rad b { color: var(--tekst); font-weight: 600; }
     .prikk { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+    details { margin-top: 20px; padding-top: 16px; border-top: 1px solid #262a35; }
+    summary { cursor: pointer; color: var(--dempet); font-size: 14px; }
+    form { display: grid; gap: 10px; margin-top: 14px; }
+    input {
+      width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 16px;
+      background: #0f1115; color: var(--tekst); border: 1px solid #2c313d;
+    }
+    button {
+      padding: 11px; border: 0; border-radius: 10px; font-size: 15px; font-weight: 600;
+      background: var(--grønn); color: #0b1a12; cursor: pointer;
+    }
+    #status { font-size: 13px; min-height: 1em; color: var(--dempet); }
   </style>
 </head>
 <body>
@@ -35,6 +47,16 @@
     <div class="endring" id="endring">&nbsp;</div>
     <div class="rad"><span>Varselgrense</span><b id="grense">–</b></div>
     <div class="rad"><span id="marked">Henter …</span><span id="tid"></span></div>
+
+    <details>
+      <summary>Endre varselgrense</summary>
+      <form id="skjema">
+        <input id="nyGrense" inputmode="decimal" placeholder="Ny grense, f.eks. 9,80" required>
+        <input id="nokkel" type="password" placeholder="Nøkkel (CRON_SECRET)" required>
+        <button>Lagre</button>
+        <div id="status"></div>
+      </form>
+    </details>
   </div>
 
   <script>
@@ -60,6 +82,33 @@
     }
     oppdater();
     setInterval(oppdater, 60000); // oppdater hvert minutt
+
+    // ---- Endre grensen: et POST-kall til ditt eget API ----
+    const nokkelFelt = document.getElementById("nokkel");
+    try { nokkelFelt.value = localStorage.getItem("nokkel") || ""; } catch {}
+
+    document.getElementById("skjema").addEventListener("submit", async (e) => {
+      e.preventDefault();                       // ikke last siden på nytt
+      const status = document.getElementById("status");
+      status.textContent = "Lagrer …";
+      try {
+        const svar = await fetch("/api/grense", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + nokkelFelt.value,
+          },
+          body: JSON.stringify({ grense: document.getElementById("nyGrense").value }),
+        });
+        const d = await svar.json();
+        if (!svar.ok) throw new Error(d.feil + " (" + svar.status + ")");
+        try { localStorage.setItem("nokkel", nokkelFelt.value); } catch {}  // husk nøkkelen på denne enheten
+        status.textContent = `✓ Grensen er nå ${d.grense.toFixed(2)} kr (var ${d.forrige_grense.toFixed(2)})`;
+        document.getElementById("grense").textContent = d.grense.toFixed(2) + " kr";
+      } catch (feil) {
+        status.textContent = "✗ " + feil.message;
+      }
+    });
   </script>
 </body>
 </html>

@@ -36,6 +36,24 @@ def hent_to_siste_kurser():
     return float(nyeste["close"]), float(forrige["close"]), nyeste["datetime"]
 
 
+def hent_grense():
+    """Leser grensen fra Upstash Redis. Faller tilbake på GRENSE i Vercel."""
+    try:
+        req = urllib.request.Request(
+            os.environ["KV_REST_API_URL"],
+            data=json.dumps(["GET", "grense"]).encode(),
+            headers={"Authorization": f"Bearer {os.environ['KV_REST_API_TOKEN']}"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as svar:
+            lagret = json.load(svar)["result"]
+        if lagret is not None:
+            return float(lagret)
+    except Exception:
+        pass
+    return float(os.environ["GRENSE"])
+
+
 def send_push(tekst):
     req = urllib.request.Request(
         f"https://ntfy.sh/{os.environ['NTFY_EMNE']}",
@@ -60,7 +78,7 @@ class handler(BaseHTTPRequestHandler):
             return self.svar(401, {"feil": "Ingen tilgang"})   # 401 = ikke autorisert
 
         try:
-            grense = float(os.environ["GRENSE"])
+            grense = hent_grense()
             nyeste, forrige, tid = hent_to_siste_kurser()
 
             krysset_under = forrige >= grense > nyeste

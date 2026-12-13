@@ -15,6 +15,24 @@ import urllib.parse
 import urllib.request
 
 
+def hent_grense():
+    """Leser grensen fra Upstash Redis. Faller tilbake på GRENSE i Vercel."""
+    try:
+        req = urllib.request.Request(
+            os.environ["KV_REST_API_URL"],
+            data=json.dumps(["GET", "grense"]).encode(),
+            headers={"Authorization": f"Bearer {os.environ['KV_REST_API_TOKEN']}"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as svar:
+            lagret = json.load(svar)["result"]
+        if lagret is not None:
+            return float(lagret)
+    except Exception:
+        pass
+    return float(os.environ.get("GRENSE", 0)) or None
+
+
 def hent_kurs():
     """Kaller Twelve Data (et annet API) og plukker ut det vi trenger."""
     parametere = urllib.parse.urlencode({
@@ -32,7 +50,7 @@ def hent_kurs():
         "endring_prosent": round(float(data.get("percent_change") or 0), 2),
         "tidspunkt": data.get("datetime"),
         "marked_apent": data.get("is_market_open"),
-        "grense": float(os.environ.get("GRENSE", 0)) or None,
+        "grense": hent_grense(),
     }
 
 
@@ -48,6 +66,6 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         # Vercel kan gjenbruke svaret i 60 sek. Sparer kall mot Twelve Data
         # hvis mange åpner nettsiden samtidig.
-        self.send_header("Cache-Control", "s-maxage=60")
+        self.send_header("Cache-Control", "s-maxage=30")
         self.end_headers()
         self.wfile.write(body)
