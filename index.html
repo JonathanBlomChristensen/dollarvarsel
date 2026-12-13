@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>USD/NOK</title>
+  <style>
+    :root { --bg:#0f1115; --kort:#181b22; --tekst:#e8eaf0; --dempet:#8b91a1; --grønn:#3ecf8e; --rød:#ff6b6b; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center;
+      background: radial-gradient(circle at 30% 20%, #1c2230, var(--bg) 60%);
+      color: var(--tekst); font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    .kort {
+      width: min(360px, 90vw); padding: 32px; border-radius: 20px;
+      background: var(--kort); border: 1px solid #262a35;
+      box-shadow: 0 20px 60px rgba(0,0,0,.4);
+    }
+    .par { color: var(--dempet); font-size: 14px; letter-spacing: .08em; }
+    .kurs { font-size: 56px; font-weight: 700; margin: 8px 0 4px; font-variant-numeric: tabular-nums; }
+    .endring { font-weight: 600; }
+    .opp { color: var(--rød); }   /* dyrere dollar = dårlig for deg */
+    .ned { color: var(--grønn); }
+    .rad { display: flex; justify-content: space-between; margin-top: 24px;
+           padding-top: 16px; border-top: 1px solid #262a35; font-size: 14px; color: var(--dempet); }
+    .rad b { color: var(--tekst); font-weight: 600; }
+    .prikk { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+  </style>
+</head>
+<body>
+  <div class="kort">
+    <div class="par">USD → NOK</div>
+    <div class="kurs" id="kurs">–</div>
+    <div class="endring" id="endring">&nbsp;</div>
+    <div class="rad"><span>Varselgrense</span><b id="grense">–</b></div>
+    <div class="rad"><span id="marked">Henter …</span><span id="tid"></span></div>
+  </div>
+
+  <script>
+    // Nettsiden kaller DITT API, som igjen kaller Twelve Data.
+    async function oppdater() {
+      try {
+        const svar = await fetch("/api/kurs");
+        const d = await svar.json();
+        if (!svar.ok) throw new Error(d.feil);
+
+        document.getElementById("kurs").textContent = d.kurs.toFixed(4);
+        const e = document.getElementById("endring");
+        e.textContent = (d.endring_prosent > 0 ? "▲ " : "▼ ") + Math.abs(d.endring_prosent) + " % i dag";
+        e.className = "endring " + (d.endring_prosent > 0 ? "opp" : "ned");
+        document.getElementById("grense").textContent = d.grense ? d.grense.toFixed(2) + " kr" : "–";
+        document.getElementById("marked").innerHTML =
+          `<span class="prikk" style="background:${d.marked_apent ? "var(--grønn)" : "var(--dempet)"}"></span>` +
+          (d.marked_apent ? "Markedet er åpent" : "Markedet er stengt");
+        document.getElementById("tid").textContent = d.tidspunkt ?? "";
+      } catch (feil) {
+        document.getElementById("marked").textContent = "Feil: " + feil.message;
+      }
+    }
+    oppdater();
+    setInterval(oppdater, 60000); // oppdater hvert minutt
+  </script>
+</body>
+</html>

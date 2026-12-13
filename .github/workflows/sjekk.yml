@@ -1,0 +1,17 @@
+# Vekkerklokka: GitHub kjører denne hvert 5. minutt og kaller API-et ditt på Vercel.
+name: Sjekk dollarkurs
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # hvert 5. minutt (kan bli litt forsinket når GitHub har mye å gjøre)
+  workflow_dispatch:        # gir deg en «Run workflow»-knapp for å teste manuelt
+
+jobs:
+  sjekk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kall /api/sjekk på Vercel
+        run: |
+          curl --fail-with-body -sS \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.API_URL }}/api/sjekk"
